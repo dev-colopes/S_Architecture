@@ -179,7 +179,7 @@ public class TestArchitecture {
 		arch.getMemory().read();
 		assertEquals(13, arch.getExtbus1().get());
 		
-		// o RPG só foi a ponte do dado da memória e termina com 5
+		// o RPG guarda o resultado da operação: termina com 13
 		arch.getRPG().read();
 		assertEquals(13, arch.getExtbus1().get());
 		
@@ -469,11 +469,11 @@ public class TestArchitecture {
 		assertEquals(10, arch.getExtbus1().get());
 		
 		//now we can perform the jmp method. 
-		//we will move the the number 25 (stored in the 31th position in the memory) 
+		//we will move the the number 25 (stored in the 11th position in the memory) 
 		//into the PC
 		arch.jmp();
-		arch.getPC().internalRead();;
-		//the internalbus2 must contains the number 25
+		arch.getPC().internalRead();
+		//the internalbus1 must contains the number 25
 		assertEquals(25, arch.getIntbus1().get());
 
 	}
@@ -771,6 +771,58 @@ public class TestArchitecture {
 	}
 	
 	@Test
+	public void testCall() {
+		Architecture arch = new Architecture();
+
+		// call em 10: mem[11] = 50 (alvo do desvio) e retorno = 12
+		arch.getMemory().getDataList()[11] = 50;
+
+		// STKTOP manualmente em 100: a pilha cresce para baixo (100, 99, ...)
+		arch.getIntbus1().put(100);
+		arch.getSTKTOP().internalStore();
+
+		// PC = 10: aponta para o call (como após o fetch)
+		arch.getIntbus1().put(10);
+		arch.getPC().internalStore();
+
+		arch.call();
+		// 1) desvio: PC <- alvo (50)
+		arch.getPC().read();
+		assertEquals(50, arch.getExtbus1().get());
+
+		// 2) push: mem[100] = 12 (endereço de retorno = instrução após o call)
+		arch.getExtbus1().put(100);
+		arch.getMemory().read();
+		assertEquals(12, arch.getExtbus1().get());
+
+		// 3) decremento: STKTOP 100 -> 99
+		arch.getSTKTOP().internalRead();
+		assertEquals(99, arch.getIntbus1().get());
+
+		// segundo call: prova que a pilha funciona repetidamente
+		arch.getMemory().getDataList()[21] = 60; // novo alvo: mem[21] = 60
+		arch.getIntbus1().put(20);
+		arch.getPC().internalStore();
+
+		arch.call();
+
+		// retorno do 2º call é 22 (call em 20, parâmetro em 21, próxima em 22)
+		arch.getExtbus1().put(99);
+		arch.getMemory().read();
+		assertEquals(22, arch.getExtbus1().get());
+
+		arch.getSTKTOP().internalRead();
+		assertEquals(98, arch.getIntbus1().get());
+
+		arch.getExtbus1().put(100);
+		arch.getMemory().read();
+		assertEquals(12, arch.getExtbus1().get());
+
+		arch.getPC().read();
+		assertEquals(60, arch.getExtbus1().get());
+	}
+	
+	@Test
 	public void testRead() {
 		Architecture arch = new Architecture();
 		//storing the number 10 in RPG
@@ -881,7 +933,7 @@ public class TestArchitecture {
 		arch.ldi();
 		
 		arch.getRPG().read();
-		//the externalbus1 must contains the number 44
+		//the externalbus1 must contains the number -40
 		assertEquals(-40, arch.getExtbus1().get());
 		
 		//PC must be pointing two positions after its original value

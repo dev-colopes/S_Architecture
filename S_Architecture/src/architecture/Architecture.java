@@ -32,6 +32,8 @@ public class Architecture {
 	private Register RPG1;
 	private Register RPG2;
 	private Register RPG3;
+	private Register STKTOP;
+	private Register STKBOT;
 	private Register Flags;
 	private Ula ula;
 	private Demux demux; //only for multiple register purposes
@@ -56,12 +58,16 @@ public class Architecture {
 		RPG1 = new Register ("RPG1", extbus1, intbus1);
 		RPG2 = new Register("RPG2", extbus1, intbus1);
 		RPG3 = new Register("RPG3", extbus1, intbus1);
+		STKTOP = new Register("STKTOP", intbus1, intbus1);
+		STKBOT = new Register("STKBOT", intbus2, intbus2);
 		Flags = new Register(2, intbus2);
 		fillRegistersList();
 		ula = new Ula(intbus1, intbus2);
 		statusMemory = new Memory(2, extbus1);
 		memorySize = 128;
 		memory = new Memory(memorySize, extbus1);
+		intbus1.put(memorySize - 1); // 127 = última posição da memória
+		STKTOP.internalStore();      // STKTOP <- 127 (topo inicial da pilha)
 		demux = new Demux(); //this bus is used only for multiple register operations
 		
 		fillCommandsList();
@@ -132,6 +138,10 @@ public class Architecture {
 	protected Register getRPG() {
 		return RPG;
 	}
+	
+	protected Register getSTKTOP() {
+		return STKTOP;
+	}
 
 	protected Register getFlags() {
 		return Flags;
@@ -188,10 +198,12 @@ public class Architecture {
 		commandsList.add("jeq"); // 17
 		commandsList.add("jlw"); // 18
 		commandsList.add("incReg"); // 19
-		commandsList.add("moveRegReg"); // 20
+		commandsList.add("subMemReg"); // 20
 		commandsList.add("moveRegMem"); // 21
 		commandsList.add("moveMemReg"); // 22
 		commandsList.add("moveImmReg"); // 23
+		commandsList.add("call"); // 24
+		commandsList.add("ret"); // 25
 	}
 
 	
@@ -220,31 +232,6 @@ public class Architecture {
 	 * The method reads the value from memory (position address) and 
 	 * performs an add with this value and that one stored in the RPG (the first register in the register list).
 	 * The final result must be in RPG (the first register in the register list).
-	 * The logic is (adapted for this architecture: PC/IR/RPG0-3 have their INTERNAL side on intbus1)
-	 * 1. pc -> intbus1 //PC.internalRead()
-	 * 2. ula <-  intbus1 //ula.store(1)
-	 * 3. ula incs
-	 * 4. ula -> intbus1 //ula.read(1)
-	 * 5. pc <- intbus1 //PC.internalStore() now pc points to the parameter
-	 * 6. rpg -> intbus1 //RPG.internalRead() the current rpg value must go to the ula 
-	 * 7. ula <- intbus1 //ula.store(0)
-	 * 8. pc -> extbus (PC.read())
-	 * 9. memory reads from extbus //this forces memory to write the data position in the extbus
-	 * 10. memory reads from extbus //this forces memory to write the data value in the extbus
-	 * 11. rpg <- extbus (RPG.store())
-	 * 12. rpg -> intbus1 (RPG.internalRead())
-	 * 13. ula  <- intbus1 //ula.store(1)
-	 * 14. Flags <- zero //the status flags are reset
-	 * 15. ula adds
-	 * 16. ula -> intbus1 //ula.read(1)
-	 * 17. ChangeFlags //informations about flags are set according the result 
-	 * 18. rpg <- intbus1 //RPG.internalStore() - the add is complete.
-	 * 19. pc -> intbus1 //PC.internalRead() now pc must point the next instruction address
-	 * 20. ula <- intbus1 //ula.store(1)
-	 * 21. ula incs
-	 * 22. ula -> intbus1 //ula.read(1)
-	 * 23. pc <- intbus1 //PC.internalStore() 
-	 * end
 	 * @param address
 	 */
 	public void add() {
@@ -375,9 +362,8 @@ public class Architecture {
 	 * 		add %<regA> <mem> | Memória[mem] <- RegA + memória[mem]
 	 * 
 	 * DOIS parâmetros: id do regA (PC+1) e endereço (PC+2); o PC avança 3
-	 * posições. O RPG é apenas a PONTE do valor da memória (RPG.store()),
-	 * por isso o resultado é levado ao barramento externo por um registrador
-	 * temporário (RPG2) — nem o RPG nem o regA podem ser alterados.
+	 * posições. O RPG é a ponte do valor da memória e também recebe o
+	 * resultado (que é gravado na memória em seguida por RPG.read()).
 	 * */
 	public void addRegMem() {
 		// PC++ -> pc aponta para o parâmetro <regA> (posição 11)
@@ -437,31 +423,6 @@ public class Architecture {
 	 * The method reads the value from memory (position address) and 
 	 * performs an SUB with this value and that one stored in the rpg (the first register in the register list).
 	 * The final result must be in RPG (the first register in the register list).
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.store() now pc points to the parameter
-	 * 6. rpg -> intbus1 //rpg.read() the current rpg value must go to the ula 
-	 * 7. ula <- intbus1 //ula.store()
-	 * 8. pc -> extbus (pc.read())
-	 * 9. memory reads from extbus //this forces memory to write the data position in the extbus
-	 * 10. memory reads from extbus //this forces memory to write the data value in the extbus
-	 * 11. rpg <- extbus (rpg.store())
-	 * 12. rpg -> intbus1 (rpg.read())
-	 * 13. ula  <- intbus1 //ula.store()
-	 * 14. Flags <- zero //the status flags are reset
-	 * 15. ula subs
-	 * 16. ula -> intbus1 //ula.read()
-	 * 17. ChangeFlags //informations about flags are set according the result 
-	 * 18. rpg <- intbus1 //rpg.store() - the add is complete.
-	 * 19. pc -> intbus2 //pc.read() now pc must point the next instruction address
-	 * 20. ula <- intbus2 //ula.store()
-	 * 21. ula incs
-	 * 22. ula -> intbus2 //ula.read()
-	 * 23. pc <- intbus2 //pc.store() 
-	 * end
 	 * @param address
 	 */
 	public void sub() {
@@ -479,9 +440,9 @@ public class Architecture {
 		memory.read(); //now the value is in the external bus
 		RPG.store();
 		RPG.internalRead();
-		ula.store(1); //the rpg value is in ULA (0). This is the second parameter
+		ula.store(1); //the rpg value is in ULA (1). This is the second parameter
 		ula.sub(); //the result is in the second ula's internal register
-		ula.read(1);; //the operation result is in the internalbus 2
+		ula.read(1); //the operation result is in the internalbus 1
 		setStatusFlags(intbus1.get()); //changing flags due the end of the operation
 		RPG.internalStore(); //now the sub is complete
 		
@@ -592,7 +553,7 @@ public class Architecture {
 		memory.read();   
 		RPG.store();     // RPG <- dado (ponte temporária)
 		RPG.internalRead();
-		ula.store(0);    // ULA(0) = memória[mem]
+		ula.store(0);    // ULA(0) = imediato
 		
 		// PC++ -> pc aponta para o parâmetro <regA> (posição 12)
 		ula.inc();
@@ -627,16 +588,6 @@ public class Architecture {
 	 * The method reads the value from memory (position address) and 
 	 * inserts it into the PC register.
 	 * So, the program is deviated
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.store() now pc points to the parameter
-	 * 6. pc -> extbus //pc.read()
-	 * 7. memory reads from extbus //this forces memory to write the data position in the extbus
-	 * 8. pc <- extbus //pc.store() //pc was pointing to another part of the memory
-	 * end
 	 * @param address
 	 */
 	public void jmp() {
@@ -660,24 +611,6 @@ public class Architecture {
 	 * The method reads the value from memory (position address) and 
 	 * inserts it into the PC register if the ZERO bit in Flags register is setted.
 	 * So, the program is deviated conditionally
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.internalstore() now pc points to the parameter
-	 * 6. pc -> extbus1 //pc.read() now the parameter address is in the extbus1
-	 * 7. Memory -> extbus1 //memory.read() the address (if jn) is in external bus 1
-	 * 8. statusMemory(1)<- extbus1 // statusMemory.storeIn1()
-	 * 9. ula incs
-	 * 10. ula -> intbus2 //ula.read()
-	 * 11. PC <- intbus2 // PC.internalStore() PC is now pointing to next instruction
-	 * 12. PC -> extbus1 // PC.read() the next instruction address is in the extbus
-	 * 13. statusMemory(0)<- extbus1 // statusMemory.storeIn0()
-	 * 14. Flags(bitZero) -> extbus1 //the ZERO bit is in the external bus
-	 * 15. statusMemory <- extbus // the status memory returns the correct address according the ZERO bit
-	 * 16. PC <- extbus1 // PC stores the new address where the program is redirected to
-	 * end
 	 * @param address
 	 */
 	public void jz() {
@@ -709,24 +642,6 @@ public class Architecture {
 	 * The method reads the value from memory (position address) and 
 	 * inserts it into the PC register if the NEG bit in Flags register is setted.
 	 * So, the program is deviated conditionally
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.internalstore() now pc points to the parameter
-	 * 6. pc -> extbus1 //pc.read() now the parameter address is in the extbus1
-	 * 7. Memory -> extbus1 //memory.read() the address (if jn) is in external bus 1
-	 * 8. statusMemory(1)<- extbus1 // statusMemory.storeIn1()
-	 * 9. ula incs
-	 * 10. ula -> intbus2 //ula.read()
-	 * 11. PC <- intbus2 // PC.internalStore() PC is now pointing to next instruction
-	 * 12. PC -> extbus1 // PC.read() the next instruction address is in the extbus
-	 * 13. statusMemory(0)<- extbus1 // statusMemory.storeIn0()
-	 * 14. Flags(bitNEGATIVE) -> extbus1 //the NEGATIVE bit is in the external bus
-	 * 15. statusMemory <- extbus // the status memory returns the correct address according the ZERO bit
-	 * 16. PC <- extbus1 // PC stores the new address where the program is redirected to
-	 * end
 	 * @param address
 	 */
 	public void jn() {
@@ -769,11 +684,6 @@ public class Architecture {
 	 * 	This method implements the microprogram for
 	 *		 jnz <mem>               || se última operação≠0 então PC <- mem (desvio condicional)
 	 * 
-	 * CORREÇÃO (comentário): o original dizia "se última operação=0", que é
-	 * a semântica do jz. O jnz desvia quando o resultado NÃO é zero
-	 * (bit ZERO = 0) — que é exatamente o que o corpo do método faz:
-	 * o alvo vai para a posição 0 da status memory e a próxima instrução
-	 * para a posição 1 (inverso do jz), e a leitura é indexada pelo bit 0.
 	 */
 	public void jnz() {
 		PC.internalRead();
@@ -783,14 +693,12 @@ public class Architecture {
 		PC.internalStore();//now PC points to the parameter address
 		PC.read();
 		memory.read();// now the parameter value (address of the jnz) is in the external bus
-		statusMemory.storeIn0(); // CORREÇÃO (comentário): o original dizia "position 1";
-		                         // o alvo do desvio vai para a posição 0 (storeIn0)
+		statusMemory.storeIn0(); // o alvo do desvio vai para a posição 0
 		ula.inc();
 		ula.read(1);
 		PC.internalStore();//now PC points to the next instruction
 		PC.read();//now the bus has the next istruction address
-		statusMemory.storeIn1(); // CORREÇÃO (comentário): o original dizia "position 0";
-		                         // a próxima instrução vai para a posição 1 (storeIn1)
+		statusMemory.storeIn1(); // a próxima instrução vai para a posição 1
 		extbus1.put(Flags.getBit(0)); //the ZERO bit is in the external bus 
 		statusMemory.read(); //gets the correct address (next instruction or parameter address)
 		PC.store(); //stores into PC
@@ -896,8 +804,7 @@ public class Architecture {
 		statusMemory.storeIn1(); 
 		
 		ula.inc();
-		ula.read(1); 
-		             
+		ula.read(1);
 		PC.internalStore();       
 		PC.read();                
 		statusMemory.storeIn0();  
@@ -915,22 +822,6 @@ public class Architecture {
 	 * where address is a valid position in this memory architecture 
 	 * The method reads the value from memory (position address) and 
 	 * inserts it into the RPG register (the first register in the register list)
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.store() now pc points to the parameter
-	 * 6. pc -> extbus //(pc.read())the address where is the position to be read is now in the external bus 
-	 * 7. memory reads from extbus //this forces memory to write the address in the extbus
-	 * 8. memory reads from extbus //this forces memory to write the stored data in the extbus
-	 * 9. RPG <- extbus //the data is read
-	 * 10. pc -> intbus2 //pc.read() now pc must point the next instruction address
-	 * 11. ula <- intbus2 //ula.store()
-	 * 12. ula incs
-	 * 13. ula -> intbus2 //ula.read()
-	 * 14. pc <- intbus2 //pc.store() 
-	 * end
 	 * @param address
 	 */
 	public void read() {
@@ -958,24 +849,6 @@ public class Architecture {
 	 * where address is a valid position in this memory architecture 
 	 * The method reads the value from RPG (the first register in the register list) and 
 	 * inserts it into the memory (position address) 
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.store() now pc points to the parameter
-	 * 6. pc -> extbus //(pc.read())the parameter address is the external bus
-	 * 7. memory reads // memory reads the data in the parameter address. 
-	 * 					// this data is the address where the RPG value must be stores 
-	 * 8. memory stores //memory reads the address and wait for the value
-	 * 9. RPG -> Externalbus //RPG.read()
-	 * 10. memory stores //memory receives the value and stores it
-	 * 11. pc -> intbus2 //pc.read() now pc must point the next instruction address
-	 * 12. ula <- intbus2 //ula.store()
-	 * 13. ula incs
-	 * 14. ula -> intbus2 //ula.read()
-	 * 15. pc <- intbus2 //pc.store() 
-	 * end
 	 * @param address
 	 */
 	public void store() {
@@ -1005,21 +878,6 @@ public class Architecture {
 	 *    
 	 * The method moves the value (parameter) into the internalbus1 and the RPG 
 	 * (the first register in the register list) consumes it 
-	 * The logic is
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.store() now pc points to the parameter
-	 * 6. pc -> extbus //(pc.read())the address where is the position to be read is now in the external bus 
-	 * 7. memory reads from extbus //this forces memory to write the stored data in the extbus
-	 * 8. RPG <- extbus //rpg.store()
-	 * 9. 10. pc -> intbus2 //pc.read() now pc must point the next instruction address
-	 * 10. ula <- intbus2 //ula.store()
-	 * 11. ula incs
-	 * 12. ula -> intbus2 //ula.read()
-	 * 13. pc <- intbus2 //pc.store() 
-	 * end
 	 * @param address
 	 */
 	public void ldi() {
@@ -1049,21 +907,6 @@ public class Architecture {
 	 *         with the mumber 1 stored into the memory
 	 * 		-> however, inc consumes lower amount of cycles  
 	 * 
-	 * The logic is
-	 * 
-	 * 1. rpg -> intbus1 //rpg.read()
-	 * 2. ula  <- intbus1 //ula.store()
-	 * 3. Flags <- zero //the status flags are reset
-	 * 4. ula incs
-	 * 5. ula -> intbus1 //ula.read()
-	 * 6. ChangeFlags //informations about flags are set according the result
-	 * 7. rpg <- intbus1 //rpg.store()
-	 * 8. pc -> intbus2 //pc.read() now pc must point the next instruction address
-	 * 9. ula <- intbus2 //ula.store()
-	 * 10. ula incs
-	 * 11. ula -> intbus2 //ula.read()
-	 * 12. pc <- intbus2 //pc.store()
-	 * end
 	 * @param address
 	 */
 	public void inc() {
@@ -1118,30 +961,6 @@ public class Architecture {
 	 * The method reads the two register ids (<reg1> and <reg2>) from the memory, in positions just after the command, and
 	 * copies the value from the <reg1> register to the <reg2> register
 	 * 
-	 * 1. pc -> intbus2 //pc.read()
-	 * 2. ula <-  intbus2 //ula.store()
-	 * 3. ula incs
-	 * 4. ula -> intbus2 //ula.read()
-	 * 5. pc <- intbus2 //pc.store() now pc points to the first parameter
-	 * 6. pc -> extbus //(pc.read())the address where is the position to be read is now in the external bus 
-	 * 7. memory reads from extbus //this forces memory to write the parameter (first regID) in the extbus
-	 * 8. pc -> intbus2 //pc.read() //getting the second parameter
-	 * 9. ula <-  intbus2 //ula.store()
-	 * 10. ula incs
-	 * 11. ula -> intbus2 //ula.read()
-	 * 12. pc <- intbus2 //pc.store() now pc points to the second parameter
-	 * 13. demux <- extbus //now the register to be operated is selected
-	 * 14. registers -> intbus1 //this performs the internal reading of the selected register 
-	 * 15. PC -> extbus (pc.read())the address where is the position to be read is now in the external bus 
-	 * 16. memory reads from extbus //this forces memory to write the parameter (second regID) in the extbus
-	 * 17. demux <- extbus //now the register to be operated is selected
-	 * 18. registers <- intbus1 //thid rerforms the external reading of the register identified in the extbus
-	 * 19. 10. pc -> intbus2 //pc.read() now pc must point the next instruction address
-	 * 20. ula <- intbus2 //ula.store()
-	 * 21. ula incs
-	 * 22. ula -> intbus2 //ula.read()
-	 * 23. pc <- intbus2 //pc.store()  
-	 * 		  
 	 */
 	
 	public void moveRegReg() {
@@ -1232,8 +1051,6 @@ public class Architecture {
 		PC.read();
 		memory.read();
 		memory.store(); 
-		// --- CORREÇÃO 2: era registersInternalRead() (escrevia no intbus1),
-		// mas memory.store() lê o extbus1 — o dado do registrador não chegava.
 		registersRead(); 
 		memory.store();  
 		
@@ -1269,8 +1086,6 @@ public class Architecture {
 		PC.read();
 		memory.read(); // extbus1 = id do regA
 		demux.setValue(extbus1.get()); // seleciona regA
-		// --- CORREÇÃO 2: era RPG.read() (extbus1) + registersInternalStore()
-		// (intbus1) — o dado não transitava; agora o caminho é todo no intbus1.
 		RPG.internalRead();       // intbus1 <- imediato
 		registersInternalStore(); // RegA <- intbus1
 		
@@ -1279,6 +1094,73 @@ public class Architecture {
 		ula.inc();
 		ula.read(1);
 		PC.internalStore(); 
+	}
+	
+	/*
+	 * 		call <mem>            || PC <- mem ((desvio incondicional) mas, antes de desviar,empilha o
+	 *  							 endereço de retorno 
+	 * 								 (endereço da instrução imediatamente posterior ao call (push(PC++) )
+	 * */
+	public void call() {
+		// 1) PC++: PC aponta para o parâmetro do call
+		PC.internalRead();
+		ula.store(1);
+		ula.inc();
+		ula.read(1);
+		PC.internalStore();
+		
+		// 2) guarda o alvo do desvio no RPG (temporário)
+		PC.read();
+		memory.read();
+		RPG.store();
+		
+		// 3) diz onde empilhar: posição do topo da pilha
+		STKTOP.internalRead();
+		PC.internalStore();
+		PC.read();
+		memory.store();
+		
+		// 4) escreve o endereço de retorno (PC++) na pilha
+		ula.inc();
+		ula.read(1);
+		PC.internalStore();
+		PC.read();
+		memory.store();
+		
+		// 5) decrementa o STKTOP: S-S=0, inc->1, sub->S-1
+		STKTOP.internalRead();
+		ula.store(0);
+		STKTOP.internalRead();
+		ula.store(1);
+		ula.sub();
+		ula.inc();
+		ula.sub();
+		ula.read(1);
+		STKTOP.internalStore();
+		
+		// 6) desvio: PC <- alvo
+		RPG.read();
+		PC.store();
+	}
+	
+	/*
+	 * ret                            || PC <- pop() (desvio incondicional) 
+	 * 
+	 * */
+	
+	public void ret() {
+		STKTOP.internalRead();
+		ula.store(1);
+		ula.inc();
+		ula.read(1);
+		STKTOP.internalStore();
+		
+		STKTOP.internalRead();
+		PC.internalStore();
+		PC.read();
+		
+		memory.read();
+		PC.store();
 	}
 	
 	public ArrayList<Register> getRegistersList() {
@@ -1298,7 +1180,7 @@ public class Architecture {
 	 * The register id must be in the demux bus
 	 */
 	private void registersInternalRead() {
-		registersList.get(demux.getValue()).internalRead();;
+		registersList.get(demux.getValue()).internalRead();
 	}
 	
 	/**
@@ -1314,7 +1196,7 @@ public class Architecture {
 	 * The register id must be in the demux bus
 	 */
 	private void registersInternalStore() {
-		registersList.get(demux.getValue()).internalStore();;
+		registersList.get(demux.getValue()).internalStore();
 	}
 
 
@@ -1361,8 +1243,8 @@ public class Architecture {
 	 * And the execute proccess, that is the execution itself of the command
 	 */
 	private void decodeExecute() {
-		IR.internalRead(); //the instruction is in the internalbus2
-		int command = intbus2.get();
+		IR.internalRead();
+		int command = intbus1.get();
 		simulationDecodeExecuteBefore(command);
 		switch (command) {
 		case 0:
@@ -1426,7 +1308,7 @@ public class Architecture {
 			incReg();
 			break;
 		case 20:
-			moveRegReg();
+			subMemReg();
 			break;
 		case 21:
 			moveRegMem();
@@ -1436,6 +1318,12 @@ public class Architecture {
 			break;
 		case 23:
 			moveImmReg();
+			break;
+		case 24: 
+			call();
+			break;
+		case 25:
+			ret();
 			break;
 		default:
 			halt = true;
@@ -1523,7 +1411,7 @@ public class Architecture {
 	 * @return
 	 */
 	private boolean hasOperands(String instruction) {
-		if ("inc".equals(instruction)) //inc is the only one instruction having no operands
+		if ("inc".equals(instruction) || "ret".equals(instruction))
 			return false;
 		else
 			return true;
