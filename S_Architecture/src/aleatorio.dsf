@@ -1,0 +1,39 @@
+n
+soma
+um
+marca
+ldi 4
+store n
+ldi 1
+store um
+ldi 0
+store soma
+store marca
+call externa
+call somar
+jmp fim
+externa:
+ldi 7
+store marca
+call interna
+read marca
+add um
+store marca
+ret
+interna:
+read marca
+add marca
+store marca
+ret
+somar:
+read n
+add soma
+store soma
+read n
+sub um
+store n
+jz volta
+call somar
+volta:
+ret
+fim:
