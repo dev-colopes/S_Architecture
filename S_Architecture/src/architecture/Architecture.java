@@ -87,6 +87,8 @@ public class Architecture {
 		registersList.add(PC);
 		registersList.add(IR);
 		registersList.add(Flags);
+		registersList.add(STKTOP);
+		registersList.add(STKBOT);
 	}
 
 	/**
@@ -1329,7 +1331,7 @@ public class Architecture {
 			halt = true;
 			break;
 		}
-		if (simulation)
+		if (!simulation)
 			simulationDecodeExecuteAfter();
 	}
 
@@ -1429,7 +1431,7 @@ public class Architecture {
 	
 	public static void main(String[] args) throws IOException {
 		Architecture arch = new Architecture(true);
-		arch.readExec("program");
+		arch.readExec("fibonnaci");
 		arch.controlUnitEexec();
 	}
 	

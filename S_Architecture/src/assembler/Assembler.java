@@ -100,7 +100,38 @@ public class Assembler {
    * @throws IOException
    */
   public void read(String filename) throws IOException {
-    BufferedReader br = new BufferedReader(new FileReader(filename + ".dsf"));
+    String name = filename + ".dsf";
+    String[] dirs = { "", "src", "bin",
+        "S_Architecture" + File.separator + "src",
+        "S_Architecture" + File.separator + "bin" };
+    File file = null;
+    for (String d : dirs) {
+      File f = d.isEmpty() ? new File(name) : new File(d, name);
+      if (f.exists()) {
+        file = f;
+        break;
+      }
+    }
+    if (file == null) {
+      try {
+        if (Assembler.class.getProtectionDomain().getCodeSource() != null) {
+          File binDir = new File(Assembler.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+          File root = binDir.getParentFile();
+          if (root != null) {
+            File f = new File(new File(root, "src"), name);
+            if (!f.exists())
+              f = new File(new File(root, "bin"), name);
+            if (f.exists())
+              file = f;
+          }
+        }
+      } catch (java.net.URISyntaxException e) {
+      }
+    }
+    if (file == null)
+      throw new FileNotFoundException(
+          "Arquivo " + name + " não encontrado (procurado em ., src, bin e junto das classes)");
+    BufferedReader br = new BufferedReader(new FileReader(file));
     String linha;
     while ((linha = br.readLine()) != null) {
       lines.add(linha);
@@ -200,51 +231,57 @@ public class Assembler {
       parameter = tokens[1];
       parameter2 = tokens[2];
     }
-    if (commandNumber == 14) { // must to proccess an subRegMem command
+    if (commandNumber == 14) { // must to proccess an subImmReg command
       parameter = tokens[1];
-      parameter2 = tokens[2];
-      parameter2 = "&" + parameter2;
-    }
-    if (commandNumber == 15) { // must to proccess an subImmReg command
-      parameter = tokens[1];
-      parameter2 = tokens[2];
-
-    }
-    if (commandNumber == 16) { // must to proccess an moveMemReg command
-      parameter = tokens[1];
-      parameter = "&" + parameter;
       parameter2 = tokens[2];
     }
-    if (commandNumber == 17) { // must to proccess an moveRegMem command
+    if (commandNumber == 15) { // must to proccess an jmpMem command
       parameter = tokens[1];
-      parameter2 = tokens[2];
-      parameter2 = "&" + parameter2;
+      parameter = "&" + parameter;// this is a flag to indicate that is a position in memory
     }
-    if (commandNumber == 18) { // must to proccess an moveImmReg command
+    if (commandNumber == 16) { // must to proccess an jnz command
+      parameter = tokens[1];
+      parameter = "&" + parameter;// this is a flag to indicate that is a position in memory
+    }
+    if (commandNumber == 17) { // must to proccess an jeq command
       parameter = tokens[1];
       parameter2 = tokens[2];
-
+      parameter3 = tokens[3];
+      parameter3 = "&" + parameter3;
+    }
+    if (commandNumber == 18) { // must to proccess an jlw command
+      parameter = tokens[1];
+      parameter2 = tokens[2];
+      parameter3 = tokens[3];
+      parameter3 = "&" + parameter3;
     }
     if (commandNumber == 19) { // must to proccess an incReg command
       parameter = tokens[1];
     }
-    if (commandNumber == 20) { // must to proccess an jeq command
+    if (commandNumber == 20) { // must to proccess an subMemReg command
+      parameter = tokens[1];
+      parameter = "&" + parameter;
+      parameter2 = tokens[2];
+    }
+    if (commandNumber == 21) { // must to proccess an moveRegMem command
+      parameter = tokens[1];
+      parameter = "&" + parameter;
+      parameter2 = tokens[2];
+    }
+    if (commandNumber == 22) { // must to proccess an moveMemReg command
       parameter = tokens[1];
       parameter2 = tokens[2];
-      parameter3 = tokens[3];
-      parameter3 = "&" + parameter3;
+      parameter2 = "&" + parameter2;
     }
-    if (commandNumber == 21) { // must to proccess an jlw command
+    if (commandNumber == 23) { // must to proccess an moveImmReg command
       parameter = tokens[1];
       parameter2 = tokens[2];
-      parameter3 = tokens[3];
-      parameter3 = "&" + parameter3;
     }
-    if (commandNumber == 22) { // must to proccess an call command
+    if (commandNumber == 24) { // must to proccess an call command
       parameter = tokens[1];
       parameter = "&" + parameter;// this is a flag to indicate that is a position in memory
     }
-    if (commandNumber == 23) { // must to proccess an ret command
+    if (commandNumber == 25) { // must to proccess an ret command
     }
 
     objProgram.add(Integer.toString(commandNumber));
@@ -271,20 +308,15 @@ public class Assembler {
    */
 
   private int findCommandNumber(String[] tokens) {
-    int p = commands.indexOf(tokens[0]);
-    if (p < 0) { // the command isn't in the list. So it must have multiple formats
-      if ("move".equals(tokens[0])) // the command is a move
-        p = proccessMove(tokens);
-
-      else if ("add".equals(tokens[0]))
-        p = proccessAdd(tokens);
-
-      else if ("sub".equals(tokens[0]))
-        p = proccessSub(tokens);
-      else if ("inc".equals(tokens[0]))
-        p = proccessInc(tokens);
-    }
-    return p;
+    if ("move".equals(tokens[0])) // the command is a move
+      return proccessMove(tokens);
+    if ("add".equals(tokens[0]))
+      return proccessAdd(tokens);
+    if ("sub".equals(tokens[0]))
+      return proccessSub(tokens);
+    if ("inc".equals(tokens[0]))
+      return proccessInc(tokens);
+    return commands.indexOf(tokens[0]);
   }
 
   /**
@@ -296,16 +328,18 @@ public class Assembler {
    */
 
   private int proccessMove(String[] tokens) {
+    if (tokens.length < 3 || tokens[1] == null || tokens[2] == null)
+      return -1;
     String p1 = tokens[1];
     String p2 = tokens[2];
     int p = -1;
 
     if ((p1.startsWith("%")) && (p2.startsWith("%"))) { // this is a moveRegReg comand
       p = commands.indexOf("moveRegReg");
-    } else if ((p1.startsWith("%")) && (!isNumber(p2))) { // this is a moveRegReg comand
-      p = commands.indexOf("moveRegMem");
-    } else if ((!isNumber(p1)) && (p2.startsWith("%"))) {
+    } else if ((p1.startsWith("%")) && (!isNumber(p2))) { // this is a moveMemReg comand
       p = commands.indexOf("moveMemReg");
+    } else if ((!isNumber(p1)) && (p2.startsWith("%"))) { // this is a moveRegMem comand
+      p = commands.indexOf("moveRegMem");
     } else if ((isNumber(p1)) && (p2.startsWith("%"))) {
       p = commands.indexOf("moveImmReg");
     }
@@ -313,20 +347,22 @@ public class Assembler {
   }
 
   private int proccessAdd(String[] tokens) {
+    if (tokens.length < 2 || tokens[1] == null)
+      return -1;
     String p1 = tokens[1];
     String p2 = "";
-    if (tokens.length > 2) {
+    if (tokens.length > 2 && tokens[2] != null) {
       p2 = tokens[2];
     }
 
     int p = -1;
 
-    if (!isNumber(p1) && (p2.isEmpty()) && (!p1.startsWith("%"))) {
-      p = commands.indexOf("addDefault");
-
-    } else if ((p1.startsWith("%")) && (p2.startsWith("%"))) { // this is a moveRegReg comand
+    if (p2.isEmpty()) {
+      if (!isNumber(p1) && (!p1.startsWith("%")))
+        p = commands.indexOf("add");
+    } else if ((p1.startsWith("%")) && (p2.startsWith("%"))) { // this is a addRegReg comand
       p = commands.indexOf("addRegReg");
-    } else if ((p1.startsWith("%")) && (!isNumber(p2))) { // this is a moveRegReg comand
+    } else if ((p1.startsWith("%")) && (!isNumber(p2))) { // this is a addRegMem comand
       p = commands.indexOf("addRegMem");
     } else if ((!isNumber(p1)) && (p2.startsWith("%"))) {
       p = commands.indexOf("addMemReg");
@@ -335,33 +371,32 @@ public class Assembler {
   }
 
   private int proccessSub(String[] tokens) {
+    if (tokens.length < 2 || tokens[1] == null)
+      return -1;
     String p1 = tokens[1];
     String p2 = "";
-    if (tokens.length > 2) {
+    if (tokens.length > 2 && tokens[2] != null) {
       p2 = tokens[2];
     }
     int p = -1;
 
-    if (!isNumber(p1) && (p2.isEmpty()) && (!p1.startsWith("%"))) {
-      p = commands.indexOf("subDefault");
-
-    } else if ((p1.startsWith("%")) && (p2.startsWith("%"))) { // this is a moveRegReg comand
+    if (p2.isEmpty()) {
+      if (!isNumber(p1) && (!p1.startsWith("%")))
+        p = commands.indexOf("sub");
+    } else if ((p1.startsWith("%")) && (p2.startsWith("%"))) { // this is a subRegReg comand
       p = commands.indexOf("subRegReg");
-    } else if ((p1.startsWith("%")) && (!isNumber(p2))) { // this is a moveRegReg comand
-      p = commands.indexOf("subRegMem");
     } else if ((isNumber(p1)) && (p2.startsWith("%"))) {
       p = commands.indexOf("subImmReg");
+    } else if ((!isNumber(p1)) && (p2.startsWith("%"))) {
+      p = commands.indexOf("subMemReg");
     }
     return p;
   }
 
   private int proccessInc(String[] tokens) {
-    int p = -1;
-    if (tokens.length > 1) {
-      p = commands.indexOf("incReg");
-    } else if (tokens.length == 1)
-      p = commands.indexOf("incDefault");
-    return p;
+    if ((tokens.length > 1) && (tokens[1] != null) && (tokens[1].startsWith("%")))
+      return commands.indexOf("incReg");
+    return commands.indexOf("inc");
   }
 
   public boolean isNumber(String s) {
@@ -551,17 +586,14 @@ public class Assembler {
   }
 
   public static void main(String[] args) throws IOException {
-     String filename = "fibonacciR";// args[0];
-    // String filename = "aleatorio";// args[0];
-
-    // String filename = "MeuParaTestes";//args[0];
+    String filename = args.length > 0 ? args[0] : "fibonnaci";
     Assembler assembler = new Assembler();
-    System.out.println("Reading source assembler file: " + filename + ".dsf");
-    assembler.read(filename);
-    System.out.println("Generating the object program");
-    assembler.parse();
-    System.out.println("Generating executable: " + filename + ".dxf");
-    assembler.makeExecutable(filename);
-  }
+	    System.out.println("Reading source assembler file: " + filename + ".dsf");
+	    assembler.read(filename);
+	    System.out.println("Generating the object program");
+	    assembler.parse();
+	    System.out.println("Generating executable: " + filename + ".dxf");
+	    assembler.makeExecutable(filename);
+	  }
 
 }
