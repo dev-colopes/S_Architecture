@@ -1,0 +1,13 @@
+limite
+ldi 10
+store limite
+move limite %RPG2
+move 0 %RPG0
+move 0 %RPG1
+laco:
+jeq %RPG0 %RPG2 fim
+inc %RPG0
+add %RPG0 %RPG1
+jmp laco
+fim:
+move %RPG1 %RPG0

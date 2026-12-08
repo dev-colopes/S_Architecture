@@ -1,0 +1,44 @@
+x
+y
+a
+b
+divisor
+ldi 48
+store x
+ldi 18
+store y
+read x
+store a
+read y
+store b
+euclides:
+move y %RPG1
+move 0 %RPG2
+jeq %RPG1 %RPG2 calculado
+move x %RPG0
+resto:
+jlw %RPG0 %RPG1 trocar
+sub y
+jmp resto
+trocar:
+move %RPG0 x
+read y
+move x %RPG1
+store x
+move %RPG1 y
+jmp euclides
+calculado:
+read x
+store divisor
+move divisor %RPG2
+move 0 %RPG1
+move 0 %RPG3
+jeq %RPG2 %RPG3 fim
+read a
+quociente:
+jlw %RPG0 %RPG2 fim
+sub divisor
+add b %RPG1
+jmp quociente
+fim:
+move %RPG1 %RPG0

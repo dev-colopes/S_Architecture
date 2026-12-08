@@ -1,0 +1,11 @@
+divisor
+ldi 5
+store divisor
+move divisor %RPG1
+ldi 23
+laco:
+jlw %RPG0 %RPG1 fim
+sub divisor
+jmp laco
+fim:
+move %RPG0 %RPG1
