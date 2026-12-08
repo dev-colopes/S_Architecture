@@ -1,11 +1,11 @@
 divisor
 ldi 5
 store divisor
-move divisor %RPG1
 ldi 23
 laco:
-jlw %RPG0 %RPG1 fim
 sub divisor
+jn fim
 jmp laco
 fim:
+add divisor
 move %RPG0 %RPG1

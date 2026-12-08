@@ -1,13 +1,23 @@
-limite
+n
+soma
+um
 ldi 10
-store limite
-move limite %RPG2
-move 0 %RPG0
-move 0 %RPG1
+store n
+ldi 1
+store um
+ldi 0
+store soma
 laco:
-jeq %RPG0 %RPG2 fim
-inc %RPG0
-add %RPG0 %RPG1
+read n
+sub um
+jn fim
+read soma
+add n
+store soma
+read n
+sub um
+store n
 jmp laco
 fim:
-move %RPG1 %RPG0
+read soma
+move %RPG0 %RPG1
