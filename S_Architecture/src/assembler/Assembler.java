@@ -586,7 +586,7 @@ public class Assembler {
   }
 
   public static void main(String[] args) throws IOException {
-    String filename = args.length > 0 ? args[0] : "fibonnaci";
+    String filename = args.length > 0 ? args[0] : "resto";
     Assembler assembler = new Assembler();
 	    System.out.println("Reading source assembler file: " + filename + ".dsf");
 	    assembler.read(filename);

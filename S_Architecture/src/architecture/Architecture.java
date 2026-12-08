@@ -1431,7 +1431,7 @@ public class Architecture {
 	
 	public static void main(String[] args) throws IOException {
 		Architecture arch = new Architecture(true);
-		arch.readExec("fibonnaci");
+		arch.readExec("resto");
 		arch.controlUnitEexec();
 	}
 	
